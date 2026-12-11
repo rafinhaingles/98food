@@ -1,13 +1,13 @@
-# 98food — API, SQLite e interface
+# 98food — API, SQLite (ORM) e interface
 
 **Aluno:** Rafael Inglês Vieira  
 **Disciplina:** Desenvolvimento de Sistemas — CEUB
 
-API REST em FastAPI com persistência em **SQLite3** (sem ORM) e página HTML estática para cadastro via `fetch`.
+API REST em FastAPI com persistência em **SQLite** via **SQLAlchemy 2.x** (ORM) e página HTML estática para cadastro via `fetch`.
 
 ## Requisitos
 
-- Python 3.10+
+- Python 3.9+ (ambiente `.venv` do projeto)
 
 ## Configuração
 
@@ -18,7 +18,7 @@ source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-Na primeira execução, o arquivo `98food.db` e as tabelas `CATEGORIAS` e `RESTAURANTES` são criados automaticamente (`bd.py`). O arquivo de banco **não** deve ser versionado (está no `.gitignore`).
+O arquivo `98food.db` é reutilizado entre atividades (dados preservados). Tabelas `CATEGORIAS` e `RESTAURANTES` já existentes não são recriadas; `create_all` apenas garante o schema em bancos novos. O arquivo **não** deve ser versionado.
 
 ## Executar o servidor
 
@@ -27,26 +27,28 @@ source .venv/bin/activate
 uvicorn main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-## Banco de dados
+## Banco de dados (ORM)
 
-| Tabela | Colunas principais |
-|--------|-------------------|
-| `CATEGORIAS` | `id`, `nome` |
-| `RESTAURANTES` | `id`, `nome`, `local`, `tipo` → FK `CATEGORIAS(id)` |
+| Modelo | Tabela | Observação |
+|--------|--------|------------|
+| `Categoria` | `CATEGORIAS` | `id`, `nome` |
+| `Restaurantes` | `RESTAURANTES` | `id`, `nome`, `local`, `categoria_id` → coluna SQLite **`tipo`** (FK) |
 
-A categoria padrão **Geral** (`id = 1`) é inserida automaticamente. O POST aceita `tipo` opcional (padrão `1`). O JSON do frontend usa `localizacao`, mapeado para a coluna `local`.
+Relacionamento: `Categoria.restaurantes` ↔ `Restaurantes.categoria`.
+
+O JSON da API usa `localizacao` (mapeado para `local`) e `tipo` (id da categoria). Categoria padrão **Geral** (`id = 1`) é garantida se o banco estiver vazio.
 
 ## Endpoints
 
 | Método | Caminho | Descrição |
 |--------|---------|-----------|
-| GET | `/restaurantes` | Lista todos os restaurantes |
+| GET | `/restaurantes` | Lista todos |
 | GET | `/restaurantes?nome=...` | Consulta por nome exato |
-| POST | `/restaurantes` | Cria restaurante (`nome`, `localizacao`, `tipo` opcional) |
-| GET | `/restaurantes/{id}` | Retorna pelo `id` |
-| GET | `/restaurantes/{id}?nome=...` | Consulta pelo parâmetro `nome` (ignora o `id` na busca) |
+| POST | `/restaurantes` | Cria (`nome`, `localizacao`, `tipo` opcional) |
+| GET | `/restaurantes/{id}` | Por id (`int`; valor inválido → `422`) |
+| GET | `/restaurantes/{id}?nome=...` | Consulta por `nome` |
 
-Documentação interativa: [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)
+Documentação: [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)
 
 ## Interface web
 
@@ -59,16 +61,18 @@ curl -s http://127.0.0.1:8000/restaurantes
 
 curl -s -X POST http://127.0.0.1:8000/restaurantes \
   -H "Content-Type: application/json" \
-  -d '{"nome": "Sabor Mineiro", "localizacao": "Asa Sul, Brasília"}'
+  -d '{"nome": "Novo Lanche", "localizacao": "Ceilândia"}'
 
-curl -s "http://127.0.0.1:8000/restaurantes?nome=Sabor%20Mineiro"
+curl -s "http://127.0.0.1:8000/restaurantes?nome=Pizza%2098"
 
 curl -s http://127.0.0.1:8000/restaurantes/1
 ```
 
 ## Estrutura
 
-- `main.py` — rotas FastAPI e `Depends` para conexão SQLite
-- `bd.py` — conexão, DDL e consultas parametrizadas (`?`)
-- `schemas.py` — modelos Pydantic
-- `static/interface.html` — formulário HTML + JavaScript
+- `main.py` — rotas e `Depends(obter_banco_de_dados)`
+- `models.py` — modelos ORM (`declarative_base`, `Mapped`, `relationship`)
+- `database_service.py` — `engine`, `sessionmaker`, consultas ORM
+- `schemas.py` — Pydantic
+- `bd.py` — camada SQLite nativa (atividade anterior; referência)
+- `static/interface.html` — frontend HTML + `fetch`

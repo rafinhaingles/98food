@@ -1,58 +1,51 @@
 from __future__ import annotations
 
-import sqlite3
-from collections.abc import Generator
 from typing import Annotated, Optional
 
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 
-import bd
+import database_service as repo
+from models import Restaurantes
 from schemas import RestauranteCreate, RestauranteResponse
 
 app = FastAPI(
     title="98food API",
-    description="API de restaurantes — CEUB (SQLite)",
+    description="API de restaurantes — CEUB (SQLAlchemy ORM)",
 )
 
 
-def linha_para_resposta(linha: dict) -> RestauranteResponse:
+def modelo_para_resposta(restaurante: Restaurantes) -> RestauranteResponse:
     return RestauranteResponse(
-        id=linha["id"],
-        nome=linha["nome"],
-        localizacao=linha["local"],
-        tipo=linha["tipo"],
+        id=restaurante.id,
+        nome=restaurante.nome,
+        localizacao=restaurante.local,
+        tipo=restaurante.categoria_id,
     )
 
 
-def obter_conexao_bd() -> Generator[sqlite3.Connection, None, None]:
-    con = bd.obter_conexao()
-    try:
-        yield con
-    finally:
-        con.close()
-
-
-ConexaoBD = Annotated[sqlite3.Connection, Depends(obter_conexao_bd)]
+SessaoBD = Annotated[Session, Depends(repo.obter_banco_de_dados)]
 
 
 @app.get("/restaurantes", response_model=list[RestauranteResponse])
 def listar_restaurantes(
-    con: ConexaoBD,
+    db: SessaoBD,
     nome: Annotated[Optional[str], Query(min_length=1)] = None,
 ) -> list[RestauranteResponse]:
     if nome is not None:
-        restaurante = bd.obter_restaurante(con, 0, nome=nome.strip())
+        restaurante = repo.obter_restaurante(db, 0, nome=nome.strip())
         if restaurante is None:
             return []
-        return [linha_para_resposta(restaurante)]
-    return [linha_para_resposta(linha) for linha in bd.obter_restaurantes(con)]
+        return [modelo_para_resposta(restaurante)]
+    return [modelo_para_resposta(r) for r in repo.obter_restaurantes(db)]
 
 
 @app.post("/restaurantes", response_model=RestauranteResponse, status_code=201)
 def criar_restaurante(
     restaurante: RestauranteCreate,
-    con: ConexaoBD,
+    db: SessaoBD,
 ) -> RestauranteResponse:
     dados = {
         "nome": restaurante.nome.strip(),
@@ -60,32 +53,29 @@ def criar_restaurante(
         "tipo": restaurante.tipo,
     }
     try:
-        novo_id = bd.inserir_restaurante(con, dados)
-    except sqlite3.IntegrityError:
+        criado = repo.inserir_restaurante(db, dados)
+    except IntegrityError:
         raise HTTPException(
             status_code=400,
             detail="Categoria (tipo) inválida ou dados inconsistentes.",
         ) from None
-    criado = bd.obter_restaurante(con, novo_id)
-    if criado is None:
-        raise HTTPException(status_code=500, detail="Erro ao recuperar restaurante criado.")
-    return linha_para_resposta(criado)
+    return modelo_para_resposta(criado)
 
 
 @app.get("/restaurantes/{restaurante_id}", response_model=RestauranteResponse)
 def buscar_restaurante(
     restaurante_id: int,
-    con: ConexaoBD,
+    db: SessaoBD,
     nome: Annotated[Optional[str], Query(min_length=1)] = None,
 ) -> RestauranteResponse:
-    restaurante = bd.obter_restaurante(
-        con,
+    restaurante = repo.obter_restaurante(
+        db,
         restaurante_id,
         nome=nome.strip() if nome is not None else None,
     )
     if restaurante is None:
         raise HTTPException(status_code=404, detail="Restaurante não encontrado")
-    return linha_para_resposta(restaurante)
+    return modelo_para_resposta(restaurante)
 
 
 app.mount("/static", StaticFiles(directory="static"), name="static")
