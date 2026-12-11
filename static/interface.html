@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>98food — Cadastro de Restaurantes</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      max-width: 420px;
+      margin: 2rem auto;
+      padding: 0 1rem;
+      color: #1a1a1a;
+    }
+    h1 { font-size: 1.35rem; margin-bottom: 0.25rem; }
+    p.sub { color: #555; font-size: 0.9rem; margin-top: 0; }
+    label { display: block; margin-top: 1rem; font-weight: 600; font-size: 0.85rem; }
+    input {
+      width: 100%;
+      padding: 0.5rem 0.6rem;
+      margin-top: 0.35rem;
+      border: 1px solid #ccc;
+      border-radius: 6px;
+      font-size: 1rem;
+    }
+    button {
+      margin-top: 1.25rem;
+      width: 100%;
+      padding: 0.65rem;
+      background: #c41e3a;
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      font-size: 1rem;
+      cursor: pointer;
+    }
+    button:hover { background: #a01830; }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
+    #mensagem {
+      margin-top: 1rem;
+      padding: 0.75rem;
+      border-radius: 6px;
+      font-size: 0.9rem;
+      display: none;
+    }
+    #mensagem.sucesso { display: block; background: #e6f4ea; color: #137333; }
+    #mensagem.erro { display: block; background: #fce8e6; color: #c5221f; }
+  </style>
+</head>
+<body>
+  <h1>98food</h1>
+  <p class="sub">Cadastrar restaurante</p>
+
+  <form id="form-restaurante">
+    <label for="nome">Nome</label>
+    <input type="text" id="nome" name="nome" required autocomplete="organization" />
+
+    <label for="localizacao">Localização</label>
+    <input type="text" id="localizacao" name="localizacao" required />
+
+    <button type="submit" id="btn-enviar">Enviar</button>
+  </form>
+
+  <div id="mensagem" role="status" aria-live="polite"></div>
+
+  <script>
+    const form = document.getElementById("form-restaurante");
+    const mensagem = document.getElementById("mensagem");
+    const btn = document.getElementById("btn-enviar");
+
+    function mostrarMensagem(texto, tipo) {
+      mensagem.textContent = texto;
+      mensagem.className = tipo;
+    }
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      mensagem.className = "";
+      mensagem.style.display = "none";
+
+      const nome = document.getElementById("nome").value.trim();
+      const localizacao = document.getElementById("localizacao").value.trim();
+
+      if (!nome || !localizacao) {
+        mostrarMensagem("Preencha nome e localização.", "erro");
+        return;
+      }
+
+      btn.disabled = true;
+      try {
+        const res = await fetch("/restaurantes", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ nome, localizacao }),
+        });
+
+        const data = await res.json().catch(() => ({}));
+
+        if (res.ok) {
+          mostrarMensagem(
+            `Sucesso! Restaurante cadastrado (id ${data.id}): ${data.nome} — ${data.localizacao}.`,
+            "sucesso"
+          );
+          form.reset();
+        } else {
+          const detalhe =
+            typeof data.detail === "string"
+              ? data.detail
+              : Array.isArray(data.detail)
+                ? data.detail.map((d) => d.msg || JSON.stringify(d)).join("; ")
+                : "Erro ao cadastrar.";
+          mostrarMensagem(`Erro: ${detalhe}`, "erro");
+        }
+      } catch (err) {
+        mostrarMensagem("Erro de rede. Verifique se a API está em execução.", "erro");
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
