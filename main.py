@@ -1,51 +1,91 @@
-from fastapi import FastAPI, HTTPException
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Generator
+from typing import Annotated, Optional
+
+from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+
+import bd
+from schemas import RestauranteCreate, RestauranteResponse
 
 app = FastAPI(
     title="98food API",
-    description="API de restaurantes — Aula 4 (CEUB)",
+    description="API de restaurantes — CEUB (SQLite)",
 )
 
-restaurantes_db: list[dict] = []
-_proximo_id = 1
+
+def linha_para_resposta(linha: dict) -> RestauranteResponse:
+    return RestauranteResponse(
+        id=linha["id"],
+        nome=linha["nome"],
+        localizacao=linha["local"],
+        tipo=linha["tipo"],
+    )
 
 
-class RestauranteCreate(BaseModel):
-    nome: str = Field(..., min_length=1, description="Nome do restaurante")
-    localizacao: str = Field(..., min_length=1, description="Localização do restaurante")
+def obter_conexao_bd() -> Generator[sqlite3.Connection, None, None]:
+    con = bd.obter_conexao()
+    try:
+        yield con
+    finally:
+        con.close()
 
 
-class RestauranteResponse(BaseModel):
-    id: int
-    nome: str
-    localizacao: str
+ConexaoBD = Annotated[sqlite3.Connection, Depends(obter_conexao_bd)]
 
 
 @app.get("/restaurantes", response_model=list[RestauranteResponse])
-def listar_restaurantes() -> list[dict]:
-    return restaurantes_db
+def listar_restaurantes(
+    con: ConexaoBD,
+    nome: Annotated[Optional[str], Query(min_length=1)] = None,
+) -> list[RestauranteResponse]:
+    if nome is not None:
+        restaurante = bd.obter_restaurante(con, 0, nome=nome.strip())
+        if restaurante is None:
+            return []
+        return [linha_para_resposta(restaurante)]
+    return [linha_para_resposta(linha) for linha in bd.obter_restaurantes(con)]
 
 
 @app.post("/restaurantes", response_model=RestauranteResponse, status_code=201)
-def criar_restaurante(restaurante: RestauranteCreate) -> dict:
-    global _proximo_id
-    novo = {
-        "id": _proximo_id,
+def criar_restaurante(
+    restaurante: RestauranteCreate,
+    con: ConexaoBD,
+) -> RestauranteResponse:
+    dados = {
         "nome": restaurante.nome.strip(),
-        "localizacao": restaurante.localizacao.strip(),
+        "local": restaurante.localizacao.strip(),
+        "tipo": restaurante.tipo,
     }
-    restaurantes_db.append(novo)
-    _proximo_id += 1
-    return novo
+    try:
+        novo_id = bd.inserir_restaurante(con, dados)
+    except sqlite3.IntegrityError:
+        raise HTTPException(
+            status_code=400,
+            detail="Categoria (tipo) inválida ou dados inconsistentes.",
+        ) from None
+    criado = bd.obter_restaurante(con, novo_id)
+    if criado is None:
+        raise HTTPException(status_code=500, detail="Erro ao recuperar restaurante criado.")
+    return linha_para_resposta(criado)
 
 
 @app.get("/restaurantes/{restaurante_id}", response_model=RestauranteResponse)
-def obter_restaurante(restaurante_id: int) -> dict:
-    for r in restaurantes_db:
-        if r["id"] == restaurante_id:
-            return r
-    raise HTTPException(status_code=404, detail="Restaurante não encontrado")
+def buscar_restaurante(
+    restaurante_id: int,
+    con: ConexaoBD,
+    nome: Annotated[Optional[str], Query(min_length=1)] = None,
+) -> RestauranteResponse:
+    restaurante = bd.obter_restaurante(
+        con,
+        restaurante_id,
+        nome=nome.strip() if nome is not None else None,
+    )
+    if restaurante is None:
+        raise HTTPException(status_code=404, detail="Restaurante não encontrado")
+    return linha_para_resposta(restaurante)
 
 
 app.mount("/static", StaticFiles(directory="static"), name="static")
